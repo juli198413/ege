@@ -401,12 +401,13 @@ const make=i=>{
 const norm=s=>s.toLowerCase().replace(/\s|\*/g,'').replace(/,/g,'.').replace(/−/g,'-').replace(/π/g,'пи');
 const ok=x=>{if(x.user===undefined)return false;const a=norm(x.user),b=norm(x.ans);return a===b||(a!==''&&Number(a)===Number(b))};
 const M=document.getElementById('m');let S=null,timer;
-const keep=()=>{try{localStorage.setItem('ege',JSON.stringify(S))}catch(e){}};
+const keep=()=>{record();try{localStorage.setItem('ege',JSON.stringify(S))}catch(e){}};
 const btn=(t,f,box=M)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;box.append(b);return b};
 const card=h=>{const d=document.createElement('div');d.className='c';d.innerHTML=h;M.append(d);return d};
 function screen(h){clearInterval(timer);M.innerHTML=h||'';scrollTo(0,0)}
 const back=(f)=>{const b=btn('← Назад',f);b.className='back'};
 const info={
+ daily:'Пять задач из номеров, где результаты пока слабее всего. Если решить пять задач за день, он засчитывается в серию.',
  split:'Тренировка одного типа заданий. Выбираешь номер и количество, решаешь по одной задаче. После каждого сохранённого ответа сразу видишь результат и подробный разбор по шагам. Подходит, чтобы подтянуть слабую тему.',
  exam:'Полный вариант из 19 заданий и ровно 3 часа 55 минут, как на настоящем экзамене. Результаты и решения показываются только в конце. Ответ нужно сохранять кнопкой, после этого его уже не изменить.',
  free:'Те же 19 заданий, но без таймера. Решаешь в своём темпе, после каждого сохранённого ответа открывается разбор. Хорошо, чтобы спокойно пройти весь вариант.'
@@ -417,6 +418,36 @@ function mode(id,name,text,go,label){
   const i=btn('Инфо',()=>document.getElementById('h-'+id).classList.toggle('on'),r);i.className='info';
   const g=btn(label,go,r);g.className='pink';
 }
+// ===== Статистика, стрик, дневной план, перевод баллов =====
+const TB=[0,6,11,17,22,27,34,40,46,52,58,64,70,72,74,76,78,80,82,84,86,88,90,92,94,95,96,97,98,99,100,100,100];
+const load=()=>{try{const v=JSON.parse(localStorage.getItem('stats'));if(v)return v}catch(e){}return{num:{},days:{}}};
+const day=(d=new Date())=>`${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;
+function record(){
+  if(!S||(S.end&&!S.done))return; // в пробнике на время считаем только после финиша
+  const st=load();
+  S.q.forEach(x=>{if(x.rec||x.user===undefined)return;x.rec=1;const v=st.num[x.num]||[0,0];st.num[x.num]=[v[0]+(ok(x)?1:0),v[1]+1];st.days[day()]=(st.days[day()]||0)+1});
+  try{localStorage.setItem('stats',JSON.stringify(st))}catch(e){}
+}
+function streak(){
+  const st=load(),d=new Date();let k=0;
+  if((st.days[day(d)]||0)<5)d.setDate(d.getDate()-1);
+  while((st.days[day(d)]||0)>=5){k++;d.setDate(d.getDate()-1)}
+  return{k,today:st.days[day()]||0};
+}
+function daily(){
+  const st=load(),rate=i=>{const v=st.num[i+1];return v?(v[0]+1)/(v[1]+2):0.4};
+  const weak=[...Array(19).keys()].map(i=>[rate(i)+Math.random()*.05,i]).sort((a,b)=>a[0]-b[0]).slice(0,5);
+  S={q:weak.map(w=>make(w[1])),i:0,end:0};keep();task();
+}
+function stats(){
+  screen('<h2>Статистика</h2>');back(menu);
+  const st=load(),s=streak();
+  card(`<p class="mut" style="margin:0">Дней подряд</p><p class="score">${s.k}</p><small>Сегодня решено: ${s.today}. День засчитывается от 5 задач.</small>`);
+  const c=card('<h3 style="margin-top:0">По номерам</h3>');
+  for(let n=1;n<=19;n++){const v=st.num[n],p=v?Math.round(v[0]/v[1]*100):0;
+    c.insertAdjacentHTML('beforeend',`<div class="top" style="margin:10px 0 4px"><span>Задание ${n}</span><span>${v?`${p}% (${v[0]} из ${v[1]})`:'ещё не решала'}</span></div><div class="bar" style="margin:0"><i style="width:${p}%"></i></div>`)}
+}
+const tbText=()=>`Примерно ${TB[S.q.reduce((a,x)=>a+points(x),0)]} из 100 по шкале 2026 года`;
 function hello(){
   screen('<div class="hero"><div class="brand"><i></i>Учебник · профильная математика</div><h1>Привет, Рита</h1><p>Тренажёр для подготовки к ЕГЭ: задания по всем номерам, пробные варианты и разбор каждого решения по шагам.</p></div><div class="feat"><div><b>19</b>заданий как на экзамене</div><div><b>3:55</b>на пробный вариант</div><div><b>32</b>первичных балла</div></div>');
   btn('Открыть учебник',menu).className='pink';
@@ -426,11 +457,13 @@ function menu(){
   screen('<h2>Выбери режим</h2>');let old;try{old=JSON.parse(localStorage.getItem('ege'))}catch(e){}
   back(hello);
   if(old&&!old.done){const c=card('<h3>Есть начатая работа</h3><p class="mut">Можно продолжить с того места, где ты остановилась.</p>');btn('Продолжить',()=>{S=old;task()},c)}
+  mode('daily','План на сегодня',`Серия: ${streak().k}. Сегодня решено ${Math.min(streak().today,5)} из 5.`,daily,'Решать');
   mode('split','Сплит','Один тип задания, сколько захочешь подряд.',split,'Выбрать задание');
   mode('exam','Пробник на время','Полный вариант за 3 часа 55 минут.',()=>exam(true),'Начать');
   mode('free','Пробник без таймера','Весь вариант в спокойном темпе.',()=>exam(false),'Начать');
+  btn('Статистика',stats).className='ghost';
 }
-function exam(timed){S={q:[...Array(19).keys()].map(make),i:0,end:timed?Date.now()+235*60000:0};keep();task()}
+function exam(timed){S={q:[...Array(19).keys()].map(make),i:0,end:timed?Date.now()+235*60000:0,free:!timed};keep();task()}
 function split(){
   screen('<h2>Сплит</h2>');back(menu);
   const c=card(`<label for="sel" class="mut">Номер задания</label><select id="sel">${[...Array(19).keys()].map(i=>`<option value="${i}">Задание ${i+1}${i<12?'':' (часть 2)'}</option>`).join('')}</select><p class="mut" style="margin-top:18px">Количество задач</p><p class="cnt" id="cn">3</p><input type="range" min="1" max="10" value="3" aria-label="Количество задач"><small id="nt">Можно выбрать от 1 до 10.</small>`);
@@ -443,12 +476,34 @@ function solution(x,box){
   box.insertAdjacentHTML('beforeend',fig(x,true));const list=document.createElement('ol');box.append(list);let k=0;
   const b=btn('Открыть следующий шаг',()=>{const li=document.createElement('li');li.textContent=x.steps[k++];list.append(li);if(k>=x.steps.length){b.remove();list.insertAdjacentHTML('afterend',`<p><b>Ответ: ${x.ans}</b></p>`)}},box);
   b.click();
-  if(x.num>12){const l=document.createElement('label');l.innerHTML=`<p>Баллы за ход решения по эталону (0–${x.max-1}):</p><select>${[...Array(x.max).keys()].map(v=>`<option>${v}</option>`).join('')}</select>`;const s=l.querySelector('select');s.value=x.self||0;s.onchange=()=>{x.self=+s.value;keep();const t=document.getElementById('sum');if(t)t.textContent=total()};box.append(l)}
+  if(x.num>12){const l=document.createElement('label');l.innerHTML=`<p>Баллы за ход решения по эталону (0–${x.max-1}):</p><select>${[...Array(x.max).keys()].map(v=>`<option>${v}</option>`).join('')}</select>`;const s=l.querySelector('select');s.value=x.self||0;s.onchange=()=>{x.self=+s.value;keep();const t=document.getElementById('sum');if(t)t.textContent=total();const u=document.getElementById('tb');if(u)u.textContent=tbText()};box.append(l)}
 }
+// ===== Карточки теории: [школьный способ, другой способ или null] =====
+const TH=[
+['Теорема Пифагора; R = c/2 в прямоугольном треугольнике; средняя линия равна полусумме оснований или половине стороны; S = ab·sin α.','Координатный метод: задать вершины точками и считать длины по формуле расстояния.'],
+['Складываем координаты; |a| = √(x² + y²); a·b = x₁x₂ + y₁y₂.','Без суммы координат: |a + b|² = |a|² + |b|² + 2a·b.'],
+['Параллелепипед: d² = a² + b² + c². Куб: V = a³. Пирамида: V = Sh/3. Цилиндр: Sбок = 2πrh.',null],
+['P = подходящие исходы / все исходы.','Через противоположное событие: P(A) = 1 − P(не A).'],
+['«И» для независимых событий: умножаем. «Или» для несовместных: складываем. Полная вероятность: сумма по всем вариантам.','Дерево исходов или таблица: подписать вероятность на каждой ветке.'],
+['Свести к простейшему по определению степени, корня или логарифма и проверить ОДЗ.','Проверить найденный корень подстановкой в исходное уравнение: это ловит посторонние корни.'],
+['logₐx − logₐy = logₐ(x/y); √a·√b = √(ab); при умножении степеней показатели складываются.',null],
+['(xⁿ)′ = n·xⁿ⁻¹; угловой коэффициент касательной равен f′(x₀); скорость равна s′(t).','Для параболы точку минимума находим без производной: x = −b/(2a).'],
+['Подставить данные в формулу и следить за единицами. Максимум ищем через производную.','Для параболы: вершина t = −b/(2a) без производной.'],
+['Таблица «скорость · время = путь» или «производительность · время = работа».','Две трубы или два рабочих: общее время = ab/(a + b).'],
+['Подставить известные точки в формулу и найти коэффициенты.','Для прямой: k = Δy/Δx прямо по двум точкам.'],
+['Производная, её нули, затем значения в критических точках и на концах отрезка.','Для параболы достаточно вершины x = −b/(2a) и концов отрезка.'],
+['Замена переменной, простейшие уравнения, отбор корней на отрезке.','Теорема Виета. Для a·4ˣ + b·2ˣ + c = 0 с двумя корнями сумма x равна log₂(c/a). Для log²x + p·log x + q = 0 произведение корней равно основанию в степени −p.'],
+['Построить сечение или угол, доказать перпендикулярность или параллельность, посчитать в треугольниках.','Метод координат или объёмов: расстояние до плоскости h = 3V/S.'],
+['ОДЗ, замена, метод интервалов.','Рационализация: при a > 0, a ≠ 1 и на ОДЗ знак logₐf − logₐg совпадает со знаком (a − 1)(f − g).'],
+['Расписать долг по годам или месяцам: проценты, затем платёж.','Аннуитет: X = S·qⁿ(q − 1)/(qⁿ − 1). Дифференцированный: переплата = S·r·(n + 1)/2, где r — ставка в долях за период.'],
+['Свойства касательных, подобие, теорема Пифагора.','Метод площадей (r = S/p) или координаты.'],
+['Дискриминант, теорема Виета, условия на знаки корней.','Графический способ: построить обе части и двигать график с параметром.'],
+['Перевести условие на язык делимости, оценить и привести пример.','Остатки (сравнения по модулю): проверять только возможные остатки.']];
 function task(){
   screen();const x=S.q[S.i];
   const top=card(`<div class="top"><span>Задание ${x.num} · ${S.i+1} из ${S.q.length}</span><span class="tm" id="tm" ${S.end?'':'hidden'}></span></div><div class="bar"><i style="width:${(S.i+1)/S.q.length*100}%"></i></div><p style="white-space:pre-line;font-size:17px;margin:0">${x.text}</p>${fig(x)}`);
   if(S.end){const t=document.getElementById('tm');const tick=()=>{const l=Math.max(0,Math.round((S.end-Date.now())/1000));t.textContent=`${Math.floor(l/3600)}:${String(Math.floor(l/60)%60).padStart(2,'0')}:${String(l%60).padStart(2,'0')}`;if(!l)finish()};tick();if(S.done)return;timer=setInterval(tick,1000)}
+  if(S.free){const [a,b]=TH[x.num-1],h=card(`<details><summary>Теория и способы решения</summary><p><b>Школьный способ.</b> ${a}</p>${b?`<p><b>Другой способ.</b> ${b}</p>`:''}</details>`)}
   const c=card('<label class="mut" for="an">Твой ответ</label><input id="an" type="text" placeholder="Введи ответ" autocomplete="off"><small>Если в ответе есть число π, пиши русскими буквами: пи (например, 4пи). Дроби пиши десятичными: 0,25.</small>'),inp=c.querySelector('input');
   const after=()=>{inp.value=x.user;inp.disabled=true;save.remove();
     if(!S.end){c.insertAdjacentHTML('beforeend',`<div class="res ${ok(x)?'y':'n'}">${ok(x)?'Верно':'Неверно'}</div>`);solution(x,c)}
@@ -461,7 +516,7 @@ const points=x=>ok(x)?1+(x.num>12?(x.self||0):0):(x.num>12?(x.self||0):0);
 const total=()=>`${S.q.reduce((a,x)=>a+points(x),0)} из ${S.q.reduce((a,x)=>a+x.max,0)}`;
 function finish(){
   S.done=true;keep();screen('<h2>Итоги</h2>');
-  card(`<p class="mut" style="margin:0">Первичные баллы</p><p class="score" id="sum">${total()}</p><table><tr><th>№</th><th>Твой ответ</th><th>Верный</th><th></th></tr></table>`);
+  card(`<p class="mut" style="margin:0">Первичные баллы</p><p class="score" id="sum">${total()}</p>${S.q.length===19?`<p id="tb">${tbText()}</p>`:''}<table><tr><th>№</th><th>Твой ответ</th><th>Верный</th><th></th></tr></table>`);
   const t=M.querySelector('table');
   S.q.forEach(x=>{const tr=t.insertRow();[x.num,x.user??'—',x.ans,ok(x)?'верно':'неверно'].forEach(v=>tr.insertCell().textContent=v)});
   M.insertAdjacentHTML('beforeend','<h3>Решения</h3>');
